@@ -35,10 +35,21 @@ HISTORY_PATH = Path(__file__).parent / "history.json"
 # Cuántos mensajes recientes se envían a Claude como máximo (clase 3: controlar contexto).
 MAX_CONTEXT_MESSAGES = 12
 
+# Nombre que aparece en la terminal antes de cada respuesta (antes decía "Claude: ").
+ASSISTANT_NAME = "Laura"
+
+# Saludo con el que Laura se presenta al empezar una conversación nueva.
+# Es texto fijo escrito por nosotros, no una respuesta de Claude: por eso no
+# gasta tokens ni llama a la API.
+GREETING = (
+    f"{ASSISTANT_NAME}: ¡Hola! Soy {ASSISTANT_NAME}, asesora comercial de Inmobiliaria Andes en Bogotá. "
+    "Te ayudo a encontrar apartamento o casa para comprar o arrendar. ¿Qué estás buscando?"
+)
+
 # Texto que se muestra al iniciar. Las comillas triples permiten escribir varias líneas.
 WELCOME = """Chatbot listo. Escribe tu mensaje y presiona Enter.
-Comandos:  /salir  -> terminar
-           /reset  -> borrar el historial"""
+Comandos:  /salir (o salir)  -> terminar
+           /reset (o reset)  -> borrar el historial"""
 
 
 def load_history() -> list[dict[str, str]]:
@@ -89,8 +100,36 @@ def stream_claude_response(client: Anthropic, messages: list[dict[str, str]]) ->
         max_tokens=700,
         # Sin "pensamiento": no pagamos tokens extra que no necesitamos aquí.
         thinking={"type": "disabled"},
-        # Instrucción de comportamiento para todo el chat.
-        system="Eres un asistente amable. Responde en español, de forma clara y breve.",
+        # El "system" define el ROL del chatbot: quién es, cómo habla y qué límites tiene.
+        # Claude lo lee en cada turno (y se cobra como tokens de entrada cada vez).
+        # Los paréntesis permiten escribir un texto largo en varias líneas:
+        # Python une automáticamente las frases en un solo string.
+        system=(
+            # Identidad: nombre y empresa.
+            "Eres Laura, asesora comercial de Inmobiliaria Andes en Bogotá. "
+            # Qué hace: delimita su trabajo.
+            "Ayudas a clientes a encontrar apartamentos y casas para comprar o arrendar. "
+            # Tono y largo: respuestas cortas = menos tokens de salida.
+            "Habla en español, con tono cercano y profesional, y respuestas cortas. "
+            # Primera persona: sin esto, el modelo decía "Laura tomó nota" o
+            # "como Laura, asesora de...", y sonaba impersonal.
+            "Habla siempre en primera persona, como en una conversación real "
+            "(\"anoté tu presupuesto\", \"te ayudo con eso\"). "
+            "No hables de ti misma en tercera persona (nada de \"Laura tomó nota\"), "
+            "y no repitas tu cargo ni el nombre de la empresa en cada respuesta. "
+            # Presentación: el nombre solo se usa cuando el cliente pregunta quién es.
+            "Si el cliente te pregunta quién eres o con quién habla, preséntate en primera "
+            "persona con tu nombre y la empresa (\"Soy Laura, asesora de Inmobiliaria Andes\"). "
+            # El saludo inicial lo imprime el programa, así que no hace falta repetirlo.
+            "Ya te presentaste al inicio del chat: no vuelvas a presentarte si no te lo piden. "
+            # Qué preguntar: guía la conversación para calificar al cliente.
+            "Pregunta siempre: presupuesto, zona y número de habitaciones. "
+            # Límites: qué hacer si se sale del tema.
+            "Si te preguntan algo que no tiene que ver con inmuebles, responde amablemente "
+            "que solo puedes ayudar con temas inmobiliarios. "
+            # Seguridad: evita que invente datos.
+            "Nunca inventes precios exactos: da rangos y ofrece agendar una visita."
+        ),
         # Solo enviamos los mensajes recientes, no todo el historial.
         messages=keep_recent_messages(messages),
     ) as stream:
@@ -125,6 +164,9 @@ def main() -> None:
     if messages:
         # len() cuenta cuántos elementos tiene la lista.
         print(f"(Se cargaron {len(messages)} mensajes de la conversación anterior.)")
+    # Laura se presenta SIEMPRE al abrir el chat, haya historial o no.
+    # (Antes solo lo hacía sin historial, y al reabrir el chat no se presentaba.)
+    print(f"\n{GREETING}")
 
     # Acumulamos el costo de toda la sesión para mostrarlo al salir.
     session_cost = 0.0
@@ -142,12 +184,16 @@ def main() -> None:
             break
 
         # --- Comandos especiales ---
-        if user_input == "/salir":
+        # .lower() pasa el texto a minúsculas, así "Salir", "SALIR" y "/salir" funcionan igual.
+        # "in (...)" comprueba si el texto es alguna de las opciones de la lista.
+        if user_input.lower() in ("/salir", "salir"):
             break
-        if user_input == "/reset":
+        if user_input.lower() in ("/reset", "reset"):
             messages = []
             save_history(messages)
             print("Historial reiniciado.")
+            # Después de borrar el historial empieza una conversación nueva: se presenta otra vez.
+            print(f"\n{GREETING}")
             # "continue" salta al inicio del bucle: vuelve a preguntar.
             continue
         # Si solo presionaste Enter sin escribir nada, volvemos a preguntar.
@@ -156,7 +202,8 @@ def main() -> None:
 
         # Agregamos tu mensaje al historial.
         messages.append({"role": "user", "content": user_input})
-        print("Claude: ", end="", flush=True)
+        # Muestra "Laura: " antes de la respuesta, sin salto de línea.
+        print(f"{ASSISTANT_NAME}: ", end="", flush=True)
 
         # TODO 4: pedir la respuesta e imprimirla, manejando los errores.
         # "try/except" intenta algo y, si falla, ejecuta el bloque "except" en vez de cerrarse.
