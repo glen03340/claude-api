@@ -1,0 +1,7 @@
+# Dependencias del hub de la clase 16 (las instala Vercel al publicar).
+anthropic>=2.15.0
+fastapi>=0.115.0
+pydantic>=2.7.0
+python-dotenv>=1.0.1
+# uvicorn solo se usa para correr la app en tu computador; Vercel no lo necesita.
+uvicorn[standard]>=0.30.0
